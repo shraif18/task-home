@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-sRIl4kxILFvY47J16cr9ZwB07vP4J8+LH7qKQnuqkuIAvNWLzeN8tE5YBujZqJLB" crossorigin="anonymous">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <title>Main App</title>
+    <style>
+        body{font-family:Arial,Helvetica,sans-serif;}
+    </style>
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+</head>
+<body dir="rtl" class="bg-light m-0">
+    <div id="content" class="p-3">
+        <div class="toast-container position-fixed top-0 start-0 p-3" style="z-index: 1100;">
+            <div id="liveToast" class="toast align-items-center text-white border-0" role="alert" aria-live="assertive" aria-atomic="true">
+                <div class="d-flex">
+                    <div class="toast-body" id="toast-message">
+                        </div>
+                    <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>
+                </div>
+            </div>
+        </div>
+        <section>
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h1>משימות</h1>
+                <button type="button" id="addTaskBtn" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addTaskModal">
+                    + הוספת משימה חדשה
+                </button>
+            </div>
+            <ul class="list-group w-100 w-md-25" id="tasks-list" ></ul>
+
+            <div class="modal fade" id="addTaskModal" tabindex="-1" aria-labelledby="exampleModalLabel" aria-hidden="true">
+                <div class="modal-dialog">
+                    <div class="modal-content">
+                        <div class="d-flex justify-content-between m-3 align-items-center">
+                            <h5 class="modal-title" id="modalheader">הוספת משימה חדשה</h5>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                        </div>
+                        <div class="modal-body">
+                            <label for="taskName">שם המשימה</label>
+                            <input type="text" class="form-control" id="taskName" aria-describedby="emailHelp" placeholder="הכנס שם משימה">
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">סגור</button>
+                            <button id="saveTaskBtn" type="button" class="btn btn-primary">הוסף משימה</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </div>
+        
+    <script>
+        const apiUrl = '/api/tasks'; // Base URL for the API endpoints
+        const tasksList = $('#tasks-list'); // Reference to the tasks list element
+
+        function renderTask(task) {
+            const isChecked = task.is_done ? 'checked' : '';
+
+            return `
+                <li class="list-group-item mb-2 d-flex justify-content-between align-items-center" data-id="${task.id}">
+                    <span class="name">${task.name}</span>
+                    <div class="d-flex align-items-center gap-2">
+                        
+                        <input type="checkbox" class="btn-check task-checkbox" id="btn-check-${task.id}" ${isChecked} autocomplete="off">
+                        <label class="btn btn-sm btn-outline-primary" for="btn-check-${task.id}">בוצע</label>
+                        
+                        <button type="button" class="btn btn-link text-danger p-0 border-0 delete-task-btn" title="מחיקה">
+                            <i class="fa-regular fa-trash-can" style="font-size: 20px;"></i>
+                        </button>
+                        
+                    </div>
+                </li>
+            `;
+        }
+
+        $(function() {
+            // Load tasks from server and render them
+            $.get(apiUrl, function(data) {
+                tasksList.empty();
+
+                if (!data || data.length === 0) {
+                    // מציגים הודעה ידידותית למשתמש בתוך הרשימה
+                    $('#tasks-list').append(`
+                        <li class="list-group-item text-muted text-center py-3">
+                            <i class="fa-regular fa-square-check d-block fs-3 mb-2 text-success"></i>
+                            אין משימות זמינות. הכל נקי!
+                        </li>
+                    `);
+                    
+                } else {
+                    // אם יש נתונים - רק אז רצים בלולאה ומציגים אותם
+                    $.each(data, function(index, task) {
+                        tasksList.append(renderTask(task));
+                    });
+                }
+            }).fail(function(xhr, status, err) {
+                showNotification('שגיאה בטעינת המשימות, נסי שוב.', 'error');
+            });
+        });
+
+        $('#saveTaskBtn').on('click', function() {
+            let taskName = $('#taskName').val();
+            if (!taskName || !taskName.trim()) {
+                showNotification('אנא הזן שם משימה', 'error');
+                return;
+            }
+
+            $.ajax({
+                url: apiUrl,
+                method: 'POST',
+                data: { name: taskName },
+                success: function(response) {
+                    // try to get the created task object from response
+                    let created = null;
+                    if (response && (response.id || response.name)) created = response;
+                    else if (response && response.data && (response.data.id || response.data.name)) created = response.data;
+                    if (!created) created = { id: Date.now(), name: taskName };
+
+                    // prepend so newest appears first
+                    tasksList.prepend(renderTask(created));
+
+                    // clear input
+                    $('#taskName').val('');
+
+                    // close modal
+                    const modalEl = document.getElementById('addTaskModal');
+                    if (modalEl) {
+                        const bsModal = bootstrap.Modal.getInstance(modalEl) || new bootstrap.Modal(modalEl);
+                        bsModal.hide();
+                    }
+
+                    showNotification('המשימה נוספה בהצלחה!');
+                },
+                error: function(xhr, status, error) {
+                    showNotification('שגיאה בהוספת המשימה, נסי שוב.', 'error');
+                }
+            });
+        });
+
+        // עדכון סטטוס של משימה
+        $('#tasks-list').on('click', '.task-checkbox', function() {
+            // שליפת הID של המשימה
+            let taskRow = $(this).closest('li');
+            let taskId = taskRow.data('id');
+
+            const checkbox = $(`#btn-check-${taskId}`);
+            const isDone = checkbox.is(':checked') ? 1 : 0;
+
+            $.ajax({
+                url: `${apiUrl}/${taskId}/toggle`,
+                method: 'PUT',
+                data: { is_done: isDone },
+                success: function(response) {
+                    showNotification('המשימה עודכנה בהצלחה!');
+                },
+                error: function(xhr, status, error) {
+                    showNotification('שגיאה בעדכון המשימה, נסי שוב.', 'error');
+                    checkbox.prop('checked', !isDone);
+                }
+            });
+        });
+
+        //מחיקת משימה
+        $('#tasks-list').on('click', '.delete-task-btn', function() {
+            // קבלת משימה לפי ID
+            let taskRow = $(this).closest('li');
+            let taskId = taskRow.data('id');
+            
+            if (confirm('האם את בטוחה שברצונך למחוק משימה זו?')) {
+                
+                $.ajax({
+                    url: `/api/tasks/${taskId}`,
+                    type: 'DELETE',
+                    data: {
+                        id: taskId,
+                        _token: $('meta[name="csrf-token"]').attr('content') 
+                    },
+                    dataType: 'json',
+                    success: function(response) {
+                        showNotification('המשימה נמחקה בהצלחה!');
+                        taskRow.fadeOut(300, function() {
+                            $(this).remove(); 
+                            
+                            if ($('#tasks-list li').length === 0) {
+                                $('#tasks-list').append('<li class="list-group-item text-muted text-center py-3">אין משימות זמינות.</li>');
+                            }
+                        });
+                    },
+                    error: function(xhr) {
+                        console.error('שגיאה במחיקת המשימה מהשרת');
+                        alert('המחיקה נכשלה, נסי שנית.');
+                    }
+                });
+            }
+        });
+
+        function showNotification(message, type = 'success') {
+            const toastElement = $('#liveToast');
+            const toastBody = $('#toast-message');
+            
+            toastElement.removeClass('bg-success bg-danger bg-info');
+            
+            if (type === 'success') {
+                toastElement.addClass('bg-success');
+            } else if (type === 'error') {
+                toastElement.addClass('bg-danger');
+            } else {
+                toastElement.addClass('bg-info');
+            }
+            
+            toastBody.text(message);
+            
+            const bootstrapToast = bootstrap.Toast.getOrCreateInstance(toastElement[0]);
+            bootstrapToast.show();
+        }
+
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js" integrity="sha384-FKyoEForCGlyvwx9Hj09JcYn3nv7wiPVlz7YYwJrWVcXK/BmnVDxM+D2scQbITxI" crossorigin="anonymous"></script>
+</body>
+</html>
